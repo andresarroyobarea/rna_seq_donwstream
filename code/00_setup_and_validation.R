@@ -1,28 +1,49 @@
 # -----------------------------------------------------------------------------------------------------------------------#
 # Script: 00_setup_and_validation.R
-# Descripción: RNA-seq downstream analysis template - Gene Set Enrichement Analysis
+# Descripción: RNA-seq downstream analysis template - Setup and Validation
 # Autor: Andrés Arroyo Barea
 # Fecha: 2026-11-23
 # -----------------------------------------------------------------------------------------------------------------------#
 
 suppressPackageStartupMessages({
-  library(yaml)
-  library(dplyr)
-  library(tibble)
   library(DESeq2)
-  library(cli)
+  library(edgeR)
+  library(limma)
+  library(dplyr)
+  library(tidyverse)
+  library(openxlsx)
+  library(reshape2)
+  library(variancePartition)
+  library(PCAtools)
+  library(glmpca)
+  library(magrittr)
+  library(RColorBrewer)
+  library(pheatmap)
+  library(patchwork)
+  library(PoiClaClu)
+  library(ggbeeswarm)
+  library(EnhancedVolcano)
+  library(ggpubr)
+  library(clusterProfiler)
+  library(msigdbr)
+  library(org.Hs.eg.db)
+  library(enrichplot)
+  library(ReactomePA)
+  library(purrr)
+  library(here)
 })
+
 
 # -----------------------------------------------------------------------------#
 # --------------- 1. Locate and load project YAML configuration ---------------#
 # -----------------------------------------------------------------------------
 config_path <- Sys.getenv(
   "RNASEQ_CONFIG_FILE",
-  unset = "config/project_config_template.yml"
+  unset = "config/project_config.yml"
 )
 
 if (!file.exists(config_path)) {
-  fallback_path <- "config/project_config_template.yml"
+  fallback_path <- "config/project_config.yml"
   if (file.exists(fallback_path)) {
     cli::cli_warn(
       "Config file {.path {config_path}} not found; falling back to {.path {fallback_path}}."
@@ -36,7 +57,8 @@ if (!file.exists(config_path)) {
 cli::cli_inform("Loading configuration from {.path {config_path}}...")
 cfg <- yaml::read_yaml(config_path)
 
-required_sections <- c("paths", "design", "contrasts", "de")
+# TODO: Validate all sections.
+required_sections <- c("project", "paths", "design", "contrasts", "de", "gsea", "plots")
 missing_sections <- setdiff(required_sections, names(cfg))
 if (length(missing_sections) > 0) {
   cli::cli_abort(
@@ -74,6 +96,7 @@ counts_raw <- utils::read.delim(
   cfg$paths$counts_file,
   sep = "\t",
   stringsAsFactors = FALSE,
+  comment.char = "#",
   check.names = FALSE
 )
 
@@ -84,11 +107,62 @@ gene_info <- utils::read.delim(
   check.names = FALSE
 )
 
-rownames(meta_df) <- meta_df[[sample_id_col]]
 
-count_mat <- as.matrix(counts_raw[, setdiff(colnames(counts_raw), gene_id_col), drop = FALSE])
-rownames(count_mat) <- counts_raw[[gene_id_col]]
+# -------------------------------------------------------------------------------------------------------#
+# ------------- 4. Standardize metadata, count matrix column names, and annotations ---------------------#
+# -------------------------------------------------------------------------------------------------------
+sample_id_col <- cfg$inputs$sample_id_col %||% "sample_id"
+gene_id_col   <- cfg$inputs$count_gene_id_col %||% "Geneid"
+bam_suffix    <- cfg$inputs$bam_suffix_pattern %||% "_Aligned.sortedByCoord.out.bam$"
+annot_id_col  <- cfg$inputs$annotation_id_col %||% "ENSEMBL_ID"
+
+if (!sample_id_col %in% colnames(meta_df)) {
+  cli::cli_abort("Sample ID column {.val {sample_id_col}} not found in metadata.")
+}
+if (!gene_id_col %in% colnames(counts_raw)) {
+  cli::cli_abort("Gene ID column {.val {gene_id_col}} not found in count matrix.")
+}
+
+sample_ids <- as.character(meta_df[[sample_id_col]])
+if (anyDuplicated(sample_ids) > 0) {
+  cli::cli_abort("Duplicate sample IDs found in metadata column {.val {sample_id_col}}.")
+}
+
+# Clean featureCounts / STAR BAM paths and normalize hyphens to underscores
+clean_cols <- gsub(bam_suffix, "", basename(colnames(counts_raw)))
+clean_cols <- gsub("-", "_", clean_cols, fixed = TRUE)
+colnames(counts_raw) <- clean_cols
+
+# Keep only target gene ID column and metadata samples in exact order
+missing_in_counts <- setdiff(sample_ids, colnames(counts_raw))
+if (length(missing_in_counts) > 0) {
+  cli::cli_abort(
+    "Sample(s) in metadata missing from count matrix after cleaning names: {.val {missing_in_counts}}."
+  )
+}
+
+# Prepare counts data
+count_mat <- counts_raw %>%
+  dplyr::select(dplyr::all_of(c(gene_id_col, sample_ids))) %>%
+  tibble::column_to_rownames(var = gene_id_col) %>%
+  as.matrix()
+
 storage.mode(count_mat) <- "integer"
+
+# Prepare metadata
+meta_df <- meta_df %>% tibble::column_to_rownames(var = sample_id_col)
+
+# Prepare gene annotation data.
+if (annot_id_col %in% colnames(gene_info)) {
+  if (anyDuplicated(gene_info[[annot_id_col]]) == 0) {
+    gene_info <- gene_info %>%
+      tibble::column_to_rownames(var = annot_id_col)
+  } else {
+    cli::cli_warn(
+      "Column {.val {annot_id_col}} in gene annotation has duplicates; keeping as standard column."
+    )
+  }
+}
 
 
 # -----------------------------------------------------------------------------#
