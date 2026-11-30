@@ -4,13 +4,19 @@ project:
   upstream_pipeline_commit: ""   # Trazabilidad del commit/versión de RNA_seq_3_pipeline usado
 
 paths:
-  counts_file: ""                # Ej. data/counts.tsv
-  metadata_file: ""              # Ej. config/sample_metadata.tsv
-  gene_annotation_file: ""       # Ej. data/gene_metadata.tsv
+  counts_file: "data/counts.tsv"
+  metadata_file: "metadata/metadata.tsv"
+  gene_annotation_file: "resources/annotations/gene_annotation.tsv"
   intermediate_dir: "results/intermediate"
   tables_dir: "results/tables"
   figures_dir: "results/figures"
   provenance_dir: "results/provenance"
+  
+inputs:
+  sample_id_col: "sample_id"
+  count_gene_id_col: "Geneid"
+  annotation_id_col: "ENSEMBL_ID"
+  bam_suffix_pattern: "_Aligned.sortedByCoord.out.bam$"
 
 design:
   formula: "~ genotype"
@@ -54,4 +60,4 @@ plots:
     panel_size: 6
     show_boxplot: false
     metadata_cols: ["genotype"]
-    palette: {}                  # Ej. WT: "steelblue", MGA_KO: "forestgreen"
+    palette: {"DMSO":"steelblue", "SKTL":"indianred"}
