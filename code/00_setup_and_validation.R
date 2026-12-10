@@ -59,7 +59,7 @@ cfg <- yaml::read_yaml(config_path)
 cli::cli_alert_success("Configuration YAML loaded.")
 
 # TODO: Validate all sections.
-required_sections <- c("project", "paths", "design", "contrasts", "de", "gsea", "plots")
+required_sections <- c("project", "paths", "design", "contrasts", "gene_filtering", "eda", "de", "gsea", "plots")
 missing_sections <- setdiff(required_sections, names(cfg))
 if (length(missing_sections) > 0) {
   cli::cli_abort(
@@ -228,8 +228,81 @@ if (nrow(meta_df) < 2 || ncol(count_mat) < 2) {
   cli::cli_abort("Too few samples remaining after exclusions ({nrow(meta_df)}).")
 }
 
+
 # -----------------------------------------------------------------------------#
-# ----- 5. Validate sample alignment, count integrity, and design factors -----#
+# ---------- 6. Optional deduplication of gene symbols by median counts --------#
+# -----------------------------------------------------------------------------#
+dedup_cfg <-  cfg$gene_filtering$deduplicate_symbols %||% TRUE
+symbol_col <- cfg$gene_filtering$symbol_col %||% "SYMBOL"
+
+if (!isTRUE(dedup_cfg)) {
+  cli::cli_alert_info("Skipping gene symbol deduplication (disabled in configuration).")
+} else if (!symbol_col %in% colnames(gene_info)) {
+  cli::cli_alert_warning(
+    "Symbol column {.val {symbol_col}} not found in {.field gene_info}; skipping symbol deduplication."
+  )
+} else {
+  # Align gene_info to count_mat rows before evaluating duplicates
+  common_genes <- intersect(rownames(count_mat), rownames(gene_info))
+  if (length(common_genes) == 0L) {
+    cli::cli_abort("No overlapping gene IDs between count matrix and gene annotation.")
+  }
+  
+  count_mat <- count_mat[common_genes, , drop = FALSE]
+  gene_info <- gene_info[common_genes, , drop = FALSE]
+  
+  gene_ids <- rownames(count_mat)
+  symbols   <- as.character(gene_info[[symbol_col]])
+  has_sym   <- !is.na(symbols) & nzchar(trimws(symbols))
+  
+  # Compute per-gene median counts across retained samples
+  gene_medians <- matrixStats::rowMedians(
+    as.matrix(count_mat),
+    na.rm = TRUE
+  )
+  
+  # Identify symbols mapped by more than one gene ID
+  dup_symbols <- names(which(table(symbols[has_sym]) > 1L))
+  
+  if (length(dup_symbols) == 0L) {
+    cli::cli_alert_info("No duplicate gene symbols found in {.field {symbol_col}}.")
+  } else {
+    annot_tbl <- tibble::tibble(
+      gene_id  = gene_ids,
+      symbol   = symbols,
+      med_expr = gene_medians
+    )
+    
+    # Pick one representative per duplicated symbol: highest median, then lowest gene_id
+    selected_dup_ids <- annot_tbl %>%
+      dplyr::filter(!is.na(.data$symbol), .data$symbol %in% dup_symbols) %>%
+      dplyr::arrange(dplyr::desc(.data$med_expr), .data$gene_id) %>%
+      dplyr::group_by(.data$symbol) %>%
+      dplyr::slice_head(n = 1L) %>%
+      dplyr::ungroup() %>%
+      dplyr::pull(.data$gene_id)
+    
+    all_dup_ids <- annot_tbl %>%
+      dplyr::filter(!is.na(.data$symbol), .data$symbol %in% dup_symbols) %>%
+      dplyr::pull(.data$gene_id)
+    
+    remove_ids <- setdiff(all_dup_ids, selected_dup_ids)
+    keep_ids   <- setdiff(gene_ids, remove_ids)
+    
+    # Preserve original row order of count_mat
+    keep_ids <- gene_ids[gene_ids %in% keep_ids]
+    
+    count_mat <- count_mat[keep_ids, , drop = FALSE]
+    gene_info <- gene_info[keep_ids, , drop = FALSE]
+    
+    cli::cli_alert_info(
+      "Deduplicated {length(dup_symbols)} symbol(s): removed {length(remove_ids)} lower-median gene ID(s), retained {nrow(count_mat)} genes."
+    )
+  }
+}
+
+# -----------------------------------------------------------------------------#
+# ----- 7. Validate sample alignment, count integrity, and design factors -----#
 # -----------------------------------------------------------------------------
 common_samples <- intersect(rownames(meta_df), colnames(count_mat))
 if (length(common_samples) != nrow(meta_df) || length(common_samples) != ncol(count_mat)) {
