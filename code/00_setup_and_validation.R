@@ -56,6 +56,7 @@ if (!file.exists(config_path)) {
 
 cli::cli_inform("Loading configuration from {.path {config_path}}...")
 cfg <- yaml::read_yaml(config_path)
+cli::cli_alert_success("Configuration YAML loaded.")
 
 # TODO: Validate all sections.
 required_sections <- c("project", "paths", "design", "contrasts", "de", "gsea", "plots")
@@ -64,7 +65,10 @@ if (length(missing_sections) > 0) {
   cli::cli_abort(
     "Configuration is missing required section(s): {.val {missing_sections}}."
   )
+} else {
+  cli::cli_alert_success("Configuration YAML contained all required sections.")
 }
+
 
 
 # -----------------------------------------------------------------------------#
@@ -79,7 +83,6 @@ for (k in input_keys) {
     )
   }
 }
-
 # -----------------------------------------------------------------------------#
 # ------------- 3. Load metadata, counts, gene annotation ---------------------#
 # -----------------------------------------------------------------------------
@@ -107,6 +110,7 @@ gene_info <- utils::read.delim(
   check.names = FALSE
 )
 
+cli::cli_alert_success("Metadata, count matrix, and gene annotation loaded.")
 
 # -------------------------------------------------------------------------------------------------------#
 # ------------- 4. Standardize metadata, count matrix column names, and annotations ---------------------#
@@ -164,21 +168,24 @@ if (annot_id_col %in% colnames(gene_info)) {
   }
 }
 
+cli::cli_alert_success("Data cleaning and standardization completed.")
+
 
 # -----------------------------------------------------------------------------#
-# ---------- 4. Apply explicit sample exclusions if declared in YAML ----------#
+# ---------- 5. Apply explicit sample exclusions if declared in YAML ----------#
 # -----------------------------------------------------------------------------
 excluded <- cfg$design$excluded_samples %||% character(0)
 if (length(excluded) > 0) {
-  cli::cli_inform("Excluding {length(excluded)} sample(s) declared in config: {.val {excluded}}")
+  cli::cli_alert_info("Excluding {length(excluded)} sample(s) declared in config: {.val {excluded}}")
   meta_df <- meta_df[!rownames(meta_df) %in% excluded, , drop = FALSE]
   count_mat <- count_mat[, !colnames(count_mat) %in% excluded, drop = FALSE]
+} else {
+  cli::cli_alert_info("No samples excluded.")
 }
 
 if (nrow(meta_df) < 2 || ncol(count_mat) < 2) {
   cli::cli_abort("Too few samples remaining after exclusions ({nrow(meta_df)}).")
 }
-
 
 # -----------------------------------------------------------------------------#
 # ----- 5. Validate sample alignment, count integrity, and design factors -----#
@@ -188,6 +195,8 @@ if (length(common_samples) != nrow(meta_df) || length(common_samples) != ncol(co
   cli::cli_abort(
     "Sample mismatch between metadata ({nrow(meta_df)}) and count matrix ({ncol(count_mat)})."
   )
+} else {
+  cli::cli_alert_success("Samples matched between metadata and count matrix")
 }
 
 # Align count matrix columns to metadata row order
@@ -195,17 +204,22 @@ count_mat <- count_mat[, rownames(meta_df), drop = FALSE]
 
 if (anyNA(count_mat) || any(count_mat < 0L)) {
   cli::cli_abort("Count matrix contains NA or negative values.")
+} else {
+  cli::cli_alert_success("Count matrix do not contain NA or negative values")
 }
 
 cond_col <- cfg$design$condition_col
 if (is.null(cond_col) || !cond_col %in% colnames(meta_df)) {
   cli::cli_abort("Design condition column {.val {cond_col}} not found in metadata.")
+} else {
+  cli::cli_alert_success("Condition variable found in metadata.")
 }
 
 meta_df[[cond_col]] <- factor(meta_df[[cond_col]])
 
 ref_level <- cfg$design$reference_level
 if (!is.null(ref_level) && nzchar(ref_level)) {
+  cli::cli_alert_success("Reference level found in {.field {cond_col}}: {.val {ref_level}}")
   if (!ref_level %in% levels(meta_df[[cond_col]])) {
     cli::cli_abort(
       "Reference level {.val {ref_level}} not found in {.field {cond_col}} ({.val {levels(meta_df[[cond_col]])}})."
@@ -234,7 +248,9 @@ for (nm in names(cfg$contrasts)) {
       "Contrast {.val {nm}} references level(s) not present in {.field {col_name}}: {.val {missing_lvls}}."
     )
   }
+  cli::cli_alert_info("Next contrast will be performed for {.val {ctr[1]}}: {.val {num_lvl}} vs {.val {den_lvl}}")
 }
+
 
 
 # -----------------------------------------------------------------------------#
@@ -245,8 +261,11 @@ design_formula <- stats::as.formula(cfg$design$formula %||% paste("~", cond_col)
 dds <- DESeq2::DESeqDataSetFromMatrix(
   countData = count_mat,
   colData = meta_df,
+  rowData = gene_info,
   design = design_formula
 )
+
+cli::cli_alert_success("Data cleaning and standardization completed.")
 
 inter_dir <- cfg$paths$intermediate_dir %||% "results/intermediate"
 dir.create(inter_dir, recursive = TRUE, showWarnings = FALSE)
@@ -254,15 +273,16 @@ dir.create(inter_dir, recursive = TRUE, showWarnings = FALSE)
 setup_bundle <- list(
   cfg = cfg,
   dds = dds,
-  gene_info = gene_info,
   n_samples = ncol(dds),
   n_genes = nrow(dds),
   excluded_samples = excluded,
   created_at = Sys.time()
 )
+cli::cli_alert_success("Setup bundle generation completed.")
 
 bundle_path <- file.path(inter_dir, "00_setup_bundle.rds")
 saveRDS(setup_bundle, file = bundle_path)
+
 
 cli::cli_alert_success(
   "Setup validated ({ncol(dds)} samples x {nrow(dds)} genes). Saved {.path {bundle_path}}."
