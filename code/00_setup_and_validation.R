@@ -156,6 +156,48 @@ storage.mode(count_mat) <- "integer"
 # Prepare metadata
 meta_df <- meta_df %>% tibble::column_to_rownames(var = sample_id_col)
 
+factor_specs <- cfg$design$factor_cols %||% list()
+
+for (col_name in names(factor_specs)) {
+  if (!col_name %in% colnames(meta_df)) {
+    cli::cli_abort("Factor column {.val {col_name}} not found in sample metadata.")
+  }
+  
+  spec <- factor_specs[[col_name]] %||% list()
+  raw_vals <- as.character(meta_df[[col_name]])
+  present_vals <- unique(raw_vals[!is.na(raw_vals)])
+  
+  if (!is.null(spec$levels) && length(spec$levels) > 0) {
+    declared_lvls <- as.character(spec$levels)
+    missing_lvls <- setdiff(present_vals, declared_lvls)
+    if (length(missing_lvls) > 0) {
+      cli::cli_abort(
+        "Metadata column {.val {col_name}} has value(s) missing from declared levels: {.val {missing_lvls}}."
+      )
+    }
+    f <- factor(raw_vals, levels = declared_lvls)
+  } else {
+    f <- factor(raw_vals)
+  }
+  
+  ref_lvl <- spec$ref
+  if (identical(col_name, cfg$design$condition_col) && (is.null(ref_lvl) || !nzchar(ref_lvl))) {
+    ref_lvl <- cfg$design$reference_level
+  }
+  
+  if (!is.null(ref_lvl) && nzchar(ref_lvl)) {
+    if (!ref_lvl %in% levels(f)) {
+      cli::cli_abort(
+        "Reference level {.val {ref_lvl}} is not a valid level of {.val {col_name}}."
+      )
+    }
+    f <- stats::relevel(f, ref = ref_lvl)
+  }
+  
+  meta_df[[col_name]] <- f
+}
+
+
 # Prepare gene annotation data.
 if (annot_id_col %in% colnames(gene_info)) {
   if (anyDuplicated(gene_info[[annot_id_col]]) == 0) {
@@ -169,7 +211,6 @@ if (annot_id_col %in% colnames(gene_info)) {
 }
 
 cli::cli_alert_success("Data cleaning and standardization completed.")
-
 
 # -----------------------------------------------------------------------------#
 # ---------- 5. Apply explicit sample exclusions if declared in YAML ----------#
@@ -258,6 +299,14 @@ for (nm in names(cfg$contrasts)) {
 # -----------------------------------------------------------------------------
 design_formula <- stats::as.formula(cfg$design$formula %||% paste("~", cond_col))
 
+if (!all(colnames(count_mat) == rownames(meta_df))) {
+  cli::cli_abort(
+    "Sample order mismatch between metadata and count matrix."
+  )
+} else {
+  cli::cli_alert_success("Samples order matched between metadata and count matrix")
+}
+
 dds <- DESeq2::DESeqDataSetFromMatrix(
   countData = count_mat,
   colData = meta_df,
@@ -265,7 +314,7 @@ dds <- DESeq2::DESeqDataSetFromMatrix(
   design = design_formula
 )
 
-cli::cli_alert_success("Data cleaning and standardization completed.")
+cli::cli_alert_success("DDS object creaed")
 
 inter_dir <- cfg$paths$intermediate_dir %||% "results/intermediate"
 dir.create(inter_dir, recursive = TRUE, showWarnings = FALSE)
