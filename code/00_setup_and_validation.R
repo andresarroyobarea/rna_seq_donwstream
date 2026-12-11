@@ -9,6 +9,7 @@ suppressPackageStartupMessages({
   library(DESeq2)
   library(edgeR)
   library(limma)
+  library(RNAseqQC)
   library(dplyr)
   library(tidyverse)
   library(openxlsx)
@@ -31,8 +32,20 @@ suppressPackageStartupMessages({
   library(ReactomePA)
   library(purrr)
   library(here)
+  library(pkgload)
+  library(roxygen2)
 })
 
+
+# Load rna-seq-utils until a package was created
+utils_path <- normalizePath("../rna_seq_utils", mustWork = FALSE)
+
+# 1. Cargar sin ocultar mensajes ni errores
+pkgload::load_all(path = utils_path, quiet = FALSE)
+
+# 2. Comprobar qué nombre de paquete cargó y qué objetos expone
+pkg_name <- read.dcf(file.path(utils_path, "DESCRIPTION"), fields = "Package")[1, 1]
+ls(paste0("package:", pkg_name))
 
 # -----------------------------------------------------------------------------#
 # --------------- 1. Locate and load project YAML configuration ---------------#
@@ -368,7 +381,7 @@ for (nm in names(cfg$contrasts)) {
 
 
 # -----------------------------------------------------------------------------#
-# ----------- 6. Build initial DESeqDataSet and persist setup bundle ----------#
+# ----------- 8. Build initial DESeqDataSet and persist setup bundle ----------#
 # -----------------------------------------------------------------------------
 design_formula <- stats::as.formula(cfg$design$formula %||% paste("~", cond_col))
 
@@ -387,8 +400,7 @@ dds <- DESeq2::DESeqDataSetFromMatrix(
   design = design_formula
 )
 
-cli::cli_alert_success("DDS object creaed")
-
+cli::cli_alert_success("DDS object created")
 inter_dir <- cfg$paths$intermediate_dir %||% "results/intermediate"
 dir.create(inter_dir, recursive = TRUE, showWarnings = FALSE)
 
@@ -409,3 +421,4 @@ saveRDS(setup_bundle, file = bundle_path)
 cli::cli_alert_success(
   "Setup validated ({ncol(dds)} samples x {nrow(dds)} genes). Saved {.path {bundle_path}}."
 )
+
