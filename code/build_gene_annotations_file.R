@@ -20,18 +20,18 @@ genes_df <- as.data.frame(gtf_gr[gtf_gr$type == "gene"])
 # Extract core fields (column names vary slightly across Ensembl vs GENCODE GTFs)
 gene_annot <- genes_df %>%
   dplyr::transmute(
-    ENSEMBL_ID = as.character(gene_id),
-    GENE_VERSION = if ("gene_version" %in% colnames(.)) as.character(gene_version) else NA_character_,
-    SYMBOL = if ("gene_name" %in% colnames(.)) as.character(gene_name) else NA_character_,
-    BIOTYPE = if ("gene_biotype" %in% colnames(.)) as.character(gene_biotype) else NA_character_,
-    CHR = as.character(seqnames),
-    START = as.integer(start),
-    END = as.integer(end),
-    WIDTH = as.integer(width),
-    STRAND = as.character(strand)
+    gene_id = as.character(gene_id),
+    gene_version = if ("gene_version" %in% colnames(.)) as.character(gene_version) else NA_character_,
+    gene_symbol = if ("gene_name" %in% colnames(.)) as.character(gene_name) else NA_character_,
+    gene_biotype = if ("gene_biotype" %in% colnames(.)) as.character(gene_biotype) else NA_character_,
+    chr = as.character(seqnames),
+    start = as.integer(start),
+    end = as.integer(end),
+    width = as.integer(width),
+    strand = as.character(strand)
   ) %>%
-  dplyr::filter(!is.na(ENSEMBL_ID), nzchar(ENSEMBL_ID)) %>%
-  dplyr::distinct(ENSEMBL_ID, .keep_all = TRUE)
+  dplyr::filter(!is.na(gene_id), nzchar(gene_id)) %>%
+  dplyr::distinct(gene_id, .keep_all = TRUE)
 
 # Save processed file
 utils::write.table(
