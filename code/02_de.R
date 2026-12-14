@@ -1,16 +1,9 @@
 # -----------------------------------------------------------------------------------------------------------------------#
 # Script: 02_de.R
-# Descripción: RNA-seq downstream analysis template - Differential expression analysis ((DESeq2 + shrinkage + formatting)
+# Descripción: RNA-seq downstream analysis template - Differential expression analysis (DESeq2 + shrinkage + formatting)
 # Autor: Andrés Arroyo Barea
 # Fecha: 2026-11-23
 # -----------------------------------------------------------------------------------------------------------------------#
-suppressPackageStartupMessages({
-  library(DESeq2)
-  library(purrr)
-  library(dplyr)
-  library(cli)
-  #library(rna.seq.utils) # Paquete rna-seq-utils.
-})
 
 # --------------------------------------------------------#
 # --- 1. Validate objects and params from 00_setup.R -----#
