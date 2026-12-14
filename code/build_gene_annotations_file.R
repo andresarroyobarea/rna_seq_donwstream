@@ -24,11 +24,11 @@ gene_annot <- genes_df %>%
     gene_version = if ("gene_version" %in% colnames(.)) as.character(gene_version) else NA_character_,
     gene_symbol = if ("gene_name" %in% colnames(.)) as.character(gene_name) else NA_character_,
     gene_biotype = if ("gene_biotype" %in% colnames(.)) as.character(gene_biotype) else NA_character_,
-    chr = as.character(seqnames),
-    start = as.integer(start),
-    end = as.integer(end),
-    width = as.integer(width),
-    strand = as.character(strand)
+    gene_chr = as.character(seqnames),
+    gene_start = as.integer(start),
+    gene_end = as.integer(end),
+    gene_width = as.integer(width),
+    gene_strand = as.character(strand)
   ) %>%
   dplyr::filter(!is.na(gene_id), nzchar(gene_id)) %>%
   dplyr::distinct(gene_id, .keep_all = TRUE)
