@@ -415,7 +415,10 @@ setup_bundle <- list(
 cli::cli_alert_success("Setup bundle generation completed.")
 
 bundle_path <- file.path(inter_dir, "00_setup_bundle.rds")
-saveRDS(setup_bundle, file = bundle_path)
+saveRDS(
+  setup_bundle, 
+  file = bundle_path,
+  compress = "xz")
 
 
 cli::cli_alert_success(
