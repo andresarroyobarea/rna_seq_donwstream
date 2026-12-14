@@ -78,27 +78,149 @@ raw_qc_tbl <- tibble::tibble(
 
 readr::write_tsv(raw_qc_tbl, file.path(qc_raw_dir, "raw_qc_summary.tsv"))
 
+cli::cli_alert_success("QC on raw data completed.")
 
-#-----------------------------------------------------------------------------------------------#
-# ------------------------------ 2. QC ON RAW DATA ---------------------------------------------#
-#-----------------------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------#
+# ------------------------- 2. GENE PREFILTERING ------------------------------#
+# -----------------------------------------------------------------------------#
+
+# TODO: Crear funciones auxiliares para plots y summaries.
+
+filt_cfg <- cfg$eda$gene_filtering %||% list()
+run_filter <- isTRUE(filt_cfg$enabled %||% TRUE)
+
+qc_filt_dir <- file.path(cfg$paths$results_dir %||% "results", "01_eda", "gene_filtering")
+dir.create(qc_filt_dir, recursive = TRUE, showWarnings = FALSE)
+
+n_genes_before <- nrow(dds_raw)
+
+if (run_filter) {
+  filt_formula_str <- filt_cfg$design_formula %||% cfg$design$formula
+  if (is.null(filt_formula_str) || !nzchar(filt_formula_str)) {
+    cli::cli_abort("No design formula available for {.fn edgeR::filterByExpr}.")
+  }
+  
+  col_df <- as.data.frame(SummarizedExperiment::colData(dds_raw))
+  design_mat <- stats::model.matrix(stats::as.formula(filt_formula_str), data = col_df)
+  
+  min_count       <- filt_cfg$min_count %||% 10
+  min_total_count <- filt_cfg$min_total_count %||% 15
+  min_prop        <- filt_cfg$min_prop %||% 0.7
+  
+  keep_genes <- edgeR::filterByExpr(
+    y = SummarizedExperiment::assay(dds_raw, "counts"),
+    design = design_mat,
+    min.count = min_count,
+    min.total.count = min_total_count,
+    min.prop = min_prop
+  )
+  keep_genes <- as.logical(keep_genes)
+  keep_genes[is.na(keep_genes)] <- FALSE
+} else {
+  cli::cli_inform("Gene prefiltering disabled by configuration; keeping all {n_genes_before} genes.")
+  keep_genes <- rep(TRUE, n_genes_before)
+}
+n_genes_after <- sum(keep_genes)
+n_genes_removed <- n_genes_before - n_genes_after
+pct_retained <- round(100 * n_genes_after / max(n_genes_before, 1L), 2)
+
+cli::cli_alert_success("Gene prefiltering completed.")
+cli::cli_alert_info(
+  "Gene prefiltering: retained {n_genes_after} / {n_genes_before} ({pct_retained}%) genes; removed {n_genes_removed}."
+)
+
+# QC gene filtering by gene biotype
+biotype_col <- filt_cfg$biotype_col %||% "gene_biotype"
+row_df <- as.data.frame(SummarizedExperiment::rowData(dds_raw))
+
+if (biotype_col %in% colnames(row_df)) {
+  biotype_audit_tbl <- tibble::tibble(
+    gene_id = rownames(dds_raw),
+    biotype = as.character(row_df[[biotype_col]]),
+    kept = keep_genes
+  ) %>%
+    dplyr::mutate(biotype = dplyr::if_else(is.na(.data$biotype) | !nzchar(.data$biotype), "Unknown", .data$biotype)) %>%
+    dplyr::group_by(.data$biotype) %>%
+    dplyr::summarise(
+      n_initial = dplyr::n(),
+      n_retained = sum(.data$kept),
+      n_removed = sum(!.data$kept),
+      pct_retained = round(100 * .data$n_retained / dplyr::n(), 2),
+      .groups = "drop"
+    ) %>%
+    dplyr::arrange(dplyr::desc(.data$n_initial))
+  
+  readr::write_tsv(
+    biotype_audit_tbl,
+    file.path(qc_filt_dir, "filterByExpr_biotype_summary.tsv")
+  )
+}
+
+min_biotype_genes <- cfg$eda$gene_filtering$min_biotype_genes %||% 50L
+
+plot_df <- biotype_audit_tbl %>%
+  dplyr::mutate(
+    biotype_grp = dplyr::if_else(
+      .data$n_initial >= min_biotype_genes,
+      .data$biotype,
+      "Other (low count)"
+    )
+  ) %>%
+  dplyr::group_by(.data$biotype_grp) %>%
+  dplyr::summarise(
+    n_retained = sum(.data$n_retained),
+    n_removed = sum(.data$n_removed),
+    n_initial = sum(.data$n_initial),
+    .groups = "drop"
+  ) %>%
+  dplyr::arrange(.data$n_initial) %>%
+  dplyr::mutate(biotype_grp = factor(.data$biotype_grp, levels = .data$biotype_grp)) %>%
+  tidyr::pivot_longer(
+    cols = c("n_retained", "n_removed"),
+    names_to = "status",
+    values_to = "n_genes"
+  ) %>%
+  dplyr::mutate(
+    status = dplyr::recode(
+      .data$status,
+      n_retained = "Retained",
+      n_removed = "Removed"
+    ),
+    status = factor(.data$status, levels = c("Retained", "Removed"))
+  )
+
+p_filt_biotype <- ggplot2::ggplot(
+  plot_df,
+  ggplot2::aes(x = .data$biotype_grp, y = .data$n_genes, fill = .data$status)
+) +
+  ggplot2::geom_col(width = 0.72) +
+  ggplot2::coord_flip() +
+  ggplot2::scale_fill_manual(
+    values = c("Retained" = "#2B8CBEFF", "Removed" = "#D9D9D9")
+  ) +
+  ggplot2::scale_y_continuous(
+    labels = scales::label_number(scale_cut = scales::cut_short_scale()),
+    expand = ggplot2::expansion(mult = c(0, 0.05))
+  ) +
+  ggplot2::labs(
+    x = NULL,
+    y = "Number of genes",
+    fill = "Prefilter status",
+    title = "Genes retained vs. removed by biotype (filterByExpr)",
+    subtitle = paste0("Categories with < ", min_biotype_genes, " initial genes grouped in 'Other (low count)'")
+  ) +
+  cowplot::theme_cowplot()
+
+ggplot2::ggsave(file.path(qc_filt_dir, "01_gene_filtering.png"), p_filt_biotype, width = 11, height = 7, dpi = 300, bg = "white")
+
+# Filter DESeqDataSet to retain filtered genes.
+dds_filt <- dds_raw[keep_genes, ]
+
+estimateSizeFactors(dds_filt)
 
 
-# GENE PREFILTERING
-# Matriz de diseño acorde al diseño experimental.
-# Auditamos el filtro para ver cuantos salen y cuantos por biotype.
 
-global_mat <- model.matrix(~0 + genotype, data = metadata)
 
-# Apply filterbyExpress
-keep_global <- filterByExpr(data, global_mat)
-
-# 13093 (21.2%) out of 61617 genes were retained
-sum(keep_global)
-
-# Filter count table and gene id table according to remaining genes.
-data <- data[keep_global, ]
-gene_info_global <- gene_info %>% dplyr::filter(rownames(.) %in% rownames(data))
 
 
 # TODO: AQUI? # Vst normalization for each subset.
@@ -281,3 +403,20 @@ pheatmap(global_sample_dist_matrix,
 
 
 # TODO: 5. Think about additional EDA. 
+
+eda_bundle <- list(
+  dds_filt    = dds_filt,
+  vsd_blind   = vsd_blind,
+  norm_counts = DESeq2::counts(dds_filt, normalized = TRUE),
+  meta = list(
+    n_genes_raw  = nrow(dds_raw),
+    n_genes_filt = nrow(dds_filt),
+    created_at   = Sys.time()
+  )
+)
+
+saveRDS(
+  eda_bundle,
+  file = file.path(cfg$paths$intermediate_dir, "01_eda_bundle.rds"),
+  compress = "xz"
+)
