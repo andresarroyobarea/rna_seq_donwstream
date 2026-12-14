@@ -1,0 +1,147 @@
+project:
+  name: ""
+  description: ""
+  upstream_pipeline_commit: ""   # Trazabilidad del commit/versión de RNA_seq_3_pipeline usado
+
+paths:
+  counts_file: "data/counts.tsv"
+  metadata_file: "metadata/metadata.tsv"
+  gene_annotation_file: "resources/annotations/gene_annotation.tsv"
+  intermediate_dir: "results/intermediate"
+  setup_bundle: "results/intermediate/00_setup_bundle.rds"
+  eda_bundle: "results/intermediate/01_eda_bundle.rds"
+  tables_dir: "results/tables"
+  figures_dir: "results/figures"
+  provenance_dir: "results/provenance"
+  
+inputs:
+  sample_id_col: "sample_id"
+  count_gene_id_col: "Geneid"
+  annotation_id_col: "ENSEMBL_ID"
+  bam_suffix_pattern: "_Aligned.sortedByCoord.out.bam$" # TODO: Explorar si se puede eliminar desde featureCounts.
+
+
+design:
+  formula: "~ cell_status"
+  condition_col: "treatment"
+  reference_level: "DMSO"
+  factor_cols:
+    cell_status:
+      levels: ["MEC1", "TCELLS"]
+      ref: "MEC1"
+    treatment:
+      levels: ["DMSO", "SKTL"]
+      ref: "DMSO"
+    replicate_global:
+      levels: ["R1", "R2", "R3", "R4", "R5", "R6"]
+      ref: "R1"
+    replicate:
+      levels: ["R1", "R2", "R3"]
+      ref: "R1"
+    purification_batch:
+      levels: ["1", "2", "3"]
+      ref: "1"
+    dna_extraction_batch:
+      levels: ["1", "2"]
+      ref: "1"
+  excluded_samples: []
+
+contrasts:
+  # Cada entrada define: nombre_contraste: [variable_diseño, nivel_numerador, nivel_denominador]
+  CART_vs_MEC1: ["cell_status", "MEC1", "TCELLS"]
+  #Double_KO_vs_MGA_KO: ["genotype", "Double_KO", "MGA_KO"]
+
+gene_filtering:
+  deduplicate_symbols: TRUE
+  symbol_col: "SYMBOL"
+
+eda:
+  qc_raw:
+    raw_detection_threshold: 10
+  gene_filtering:
+    enabled: true
+    design_formula: null
+    min_count: 10
+    min_total_count: 15
+    min_prop: 0.7
+    biotype_col: "gene_biotype"
+    min_biotype_genes: 50
+  normalization:
+    method: "vst"
+    blind: true
+    nsub: 100
+  qc_norm:
+    sample_dist_palette: "Blues"
+  pca:
+    x: "PC1"
+    y: "PC2"
+    pairs:
+      - ["PC1", "PC2"]
+      - ["PC1", "PC3"]
+    pca_top: 2000
+    pairsplot:
+      enabled: true
+      n_pcs: 4
+    loadings:
+      enabled: true
+      components: ["PC1", "PC2", "PC3"]
+      range_retain: 0.01
+    eigencor:
+      enabled: true
+      n_pcs: 10
+      vars: ["cell_status", "treatment", "purification_batch", "replicate"]
+    col_by: null          # hereda color_by o 1ª columna de colData
+    shape_by: "treatment"        # opcional
+    label_by: "replicate"        # opcional (si es null usa rownames/IDs de muestra)
+  clustering:
+    top_n: null           # hereda pca_top si es null
+    dist_method: "euclidean"
+    dist_palette: "Blues"
+    annotation_cols:  ["cell_status", "treatment", "purification_batch", "replicate"] # opcional; si es null usa todas las columnas de colData (o un subconjunto)
+    strip_prefix: ""
+  color_by: "cell_status"
+  order_by_size: false
+  
+  
+de:
+  alpha: 0.05
+  lfc_threshold: 0.58
+  alt_hypothesis: "greaterAbs"
+  p_adjust_method: "BH"
+  independent_filtering: true
+  shrink_type: "ashr"
+  parallel: false                # Activar si se configura BiocParallel en el setup
+
+gsea:
+  ont: "H"                       # Ej. MSigDB / GO / KEGG según tu pipeline GSEA
+  pvalue_cutoff: 0.05
+  min_gs_size: 15
+  max_gs_size: 500
+
+plots:
+  ma:
+    y_limit: 6
+  lfc:
+    bins: 50
+  pval:
+    bins: 30
+  volcano:
+    x_limit: 5
+    y_limit: 15
+    label_n: 10
+  expression:
+    n_genes: 12
+    panel_size: 6
+    show_boxplot: false
+    metadata_cols: ["genotype"]
+  palettes:
+    cell_status:
+      MEC1: "#0073C2FF"
+      TCELLS: "#D95F02FF"
+    treatment:
+      DMSO: "steelblue"
+      SKTL: "indianred"
+    purification_batch:
+      "1": "#1B7837FF"
+      "2": "#7570B3FF"
+      "3": "#E7298A"
