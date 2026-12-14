@@ -5,28 +5,89 @@
 # Fecha: 2026-11-30
 # -----------------------------------------------------------------------------------------------------------------------#
 
-# QC RAW DATA
-# Read rds
+#-----------------------------------------------------------------------------------------------#
+# ------------------------------ 0. DATA IMPORTING ---------------------------------------------#
+#-----------------------------------------------------------------------------------------------
 setup_bundle <- readRDS(cfg$paths$setup_bundle)
+dds_raw <- setup_bundle$dds
+
+if (!inherits(dds_raw, "DESeqDataSet")) {
+  cli::cli_abort("{.field setup_bundle$dds} must be a {.cls DESeqDataSet}.")
+}
+
+qc_raw_dir <- file.path(cfg$paths$results_dir %||% "results", "01_eda", "raw_qc")
+dir.create(qc_raw_dir, recursive = TRUE, showWarnings = FALSE)
+
+count_thres <- cfg$eda$raw_detection_threshold %||% 10L
+fill_col    <- cfg$eda$color_by %||% "cell_status"
+order_size  <- isTRUE(cfg$eda$order_by_size)
+
+expected_levels <- cfg$design$factor_cols[[fill_col]]$levels %||% NULL
+grp_palette <- get_cfg_palette(cfg, col_name = fill_col, levels = expected_levels)
+
+raw_counts <- SummarizedExperiment::assay(dds_raw, "counts")
 
 #-----------------------------------------------------------------------------------------------#
-# -------------------------- 1 LIBRARY SIZE AND GENE DETECTION ---------------------------------#
+# ------------------------------ 1. QC ON RAW DATA ---------------------------------------------#
 #-----------------------------------------------------------------------------------------------
 # 1. Library size
-plot_library_size(setup_bundle$dds, fill_col = c("cell_status"), order_by_size = F)
+p_lib_size <- plot_library_size(
+  dds_raw,
+  fill_col = fill_col,
+  order_by_size = order_size,
+  palette = grp_palette
+)
 
-# 2. Library complexity (Use RNAseqQC as reference)
-plot_library_complexity(setup_bundle$dds)
+# 2. Library complexity (RNAseqQC). 
+# TODO: Añadir colores por grupo.
+p_complexity <- RNAseqQC::plot_library_complexity(
+  dds_raw
+  )
 
-# 3.2 Gene detection barplot 
-barplot_gene_detection(setup_bundle$dds, count_thres = 10, fill_col = "cell_status")
+# 3.1 Gene detection barplot (thresholded).
+p_det_bar <- barplot_gene_detection(
+  dds_raw,
+  count_thres = count_thres,
+  fill_col = fill_col,
+  palette = grp_palette
+)
 
-# 3.2 Gene detection line (Use RNAseqQC as reference)
-plot_gene_detection(setup_bundle$dds)
+# 3.2 Gene detection curve across thresholds (RNAseqQC) 
+# TODO: Añadir colores por grupo
+p_det_line <- RNAseqQC::plot_gene_detection(
+  dds_raw
+  )
+
+# Save plots
+ggplot2::ggsave(file.path(qc_raw_dir, "01_library_size.png"), p_lib_size, width = 8, height = 5, dpi = 300, bg = "white")
+ggplot2::ggsave(file.path(qc_raw_dir, "02_library_complexity.png"), p_complexity, width = 7, height = 5, dpi = 300, bg = "white")
+ggplot2::ggsave(file.path(qc_raw_dir, "03a_gene_detection_barplot.png"), p_det_bar, width = 8, height = 5, dpi = 300, bg = "white")
+ggplot2::ggsave(file.path(qc_raw_dir, "03b_gene_detection_curve.png"), p_det_line, width = 7, height = 5, dpi = 300, bg = "white")
 
 
-# TODO:
+# Export per-sample raw QC table for auditability
+meta_raw <- as.data.frame(SummarizedExperiment::colData(dds_raw))
+raw_qc_tbl <- tibble::tibble(
+  sample_id = colnames(raw_counts),
+  library_size = colSums(raw_counts),
+  detected_gt0 = colSums(raw_counts > 0L),
+  detected_ge_thres = colSums(raw_counts >= count_thres)
+) %>%
+  dplyr::bind_cols(tibble::as_tibble(meta_raw)) %>%
+  dplyr::select(sample_id:detected_ge_thres)
+
+readr::write_tsv(raw_qc_tbl, file.path(qc_raw_dir, "raw_qc_summary.tsv"))
+
+
+#-----------------------------------------------------------------------------------------------#
+# ------------------------------ 2. QC ON RAW DATA ---------------------------------------------#
+#-----------------------------------------------------------------------------------------------
+
+
 # GENE PREFILTERING
+# Matriz de diseño acorde al diseño experimental.
+# Auditamos el filtro para ver cuantos salen y cuantos por biotype.
+
 global_mat <- model.matrix(~0 + genotype, data = metadata)
 
 # Apply filterbyExpress
