@@ -2,6 +2,7 @@ project:
   name: ""
   description: ""
   upstream_pipeline_commit: ""   # Trazabilidad del commit/versión de RNA_seq_3_pipeline usado
+  species: "Homo sapiens"
 
 paths:
   counts_file: "data/counts.tsv"
@@ -10,13 +11,13 @@ paths:
   intermediate_dir: "results/intermediate"
   setup_bundle: "results/intermediate/00_setup_bundle.rds"
   eda_bundle: "results/intermediate/01_eda_bundle.rds"
+  de_bundle: "results/intermediate/02_de_bundle.rds"
 
 inputs:
   sample_id_col: "sample_id"
   count_gene_id_col: "Geneid"
   annotation_id_col: "ENSEMBL_ID"
   bam_suffix_pattern: "_Aligned.sortedByCoord.out.bam$" # TODO: Explorar si se puede eliminar desde featureCounts.
-
 
 design:
   formula: "~ cell_status"
@@ -111,10 +112,17 @@ de:
   shrink_type: "ashr"
                
 gsea:
-  ont: "H"                       # Ej. MSigDB / GO / KEGG según tu pipeline GSEA
+  ont: ["H", "GOBP"]                       # Ej. MSigDB / GO / KEGG según tu pipeline GSEA
+  organism: org.Hs.eg.db
+  gene_type: "ENSEMBL"
+  gene_type_col: "gene_id"
+  rank_col: "stat"
   pvalue_cutoff: 0.05
   min_gs_size: 15
   max_gs_size: 500
+  sed: true
+  nes_threshold: 1
+  padj_threshold: 0.25
 
 plots:
   ma:
