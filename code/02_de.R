@@ -12,6 +12,9 @@
 eda_bundle <- readRDS(cfg$paths$eda_bundle)
 dds_filt <- eda_bundle$dds
 
+# Create dirs
+de_dir <- here("results", "02_de")
+dir.create(de_dir, recursive = TRUE, showWarnings = FALSE)
 
 # --------------------------------------------------------#
 # ------------ 1. Validate objects and params ------------#
@@ -104,10 +107,12 @@ stopifnot(
   identical(names(de_res_raw), names(de_res_shrunk))
 )
 
+cli::cli_alert_success("LFC shrinkage completed.")
+
 # ------------------------------------------------------------------------------#
 # --- 4. Processing and standardize tablas mediante `rna.seq.utils` ------------#
 # ------------------------------------------------------------------------------
-cli::cli_inform("Processing DE tables with {.pkg rna.seq.utils}...")
+cli::cli_alert_info("Processing DE tables with {.pkg rna.seq.utils}...")
 
 de_res_processed <- purrr::imap(
   de_res_raw,
@@ -122,13 +127,13 @@ de_res_processed <- purrr::imap(
     dplyr::mutate(df, contrast = contrast_name, .before = 1)
   }
 )
+cli::cli_alert_success("DE tables processing completed.")
 
 
 # ------------------------------------------------------------------------------#
 # ----------------- 5. Save intermediate and final results ---------------------#
 # ------------------------------------------------------------------------------
-de_dir <- here("results", "02_de")
-dir.create(de_dir, recursive = TRUE, showWarnings = FALSE)
+cli::cli_alert_info("Creating DE bundle...")
 
 de_bundle <- list(
   raw = de_res_raw,
@@ -139,7 +144,7 @@ de_bundle <- list(
   timestamp = Sys.time()
 )
 
-rds_out <- file.path(cfg$paths$intermediate_dir, "02_de_results.rds")
+rds_out <- file.path(here(cfg$paths$intermediate_dir, "02_de_bundle.rds"))
 saveRDS(de_bundle, file = rds_out)
 cli::cli_alert_success("Saved DE bundle to {.path {rds_out}}")
 
@@ -147,7 +152,7 @@ cli::cli_alert_success("Saved DE bundle to {.path {rds_out}}")
 purrr::iwalk(
   de_res_processed,
   \(tbl, contrast_name) {
-    out_file <- file.path(de_dir, paste0("de_", contrast_name, ".tsv"))
+    out_file <- file.path(de_dir, paste0("DE_", contrast_name, ".tsv"))
     utils::write.table(tbl, file = out_file, sep = "\t", quote = FALSE, row.names = FALSE)
     cli::cli_alert_success("Exported {length(de_res_processed)} DE table(s) to {.path {out_file}}")
   }
