@@ -34,6 +34,8 @@ suppressPackageStartupMessages({
   library(here)
   library(pkgload)
   library(roxygen2)
+  library(tidyr)
+  library(cli)
 })
 
 

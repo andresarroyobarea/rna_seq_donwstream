@@ -10,10 +10,7 @@ paths:
   intermediate_dir: "results/intermediate"
   setup_bundle: "results/intermediate/00_setup_bundle.rds"
   eda_bundle: "results/intermediate/01_eda_bundle.rds"
-  tables_dir: "results/tables"
-  figures_dir: "results/figures"
-  provenance_dir: "results/provenance"
-  
+
 inputs:
   sample_id_col: "sample_id"
   count_gene_id_col: "Geneid"
@@ -109,9 +106,10 @@ de:
   alt_hypothesis: "greaterAbs"
   p_adjust_method: "BH"
   independent_filtering: true
+  beta_prior: false
+  parallel: false   # Activar si se configura BiocParallel en el setup 
   shrink_type: "ashr"
-  parallel: false                # Activar si se configura BiocParallel en el setup
-
+               
 gsea:
   ont: "H"                       # Ej. MSigDB / GO / KEGG según tu pipeline GSEA
   pvalue_cutoff: 0.05
