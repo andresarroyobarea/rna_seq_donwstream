@@ -191,6 +191,15 @@ rds_path <- file.path(inter_dir, "03_gsea_grid.rds")
 saveRDS(gsea_grid, file = rds_path)
 cli::cli_alert_success("Saved GSEA grid to {.path {rds_path}}")
 
-# TODO: Save tables.
+# --- 1. Parámetros y estilos ---
+padj_cut <- cfg$gsea$padj_threshold %||% 0.05
+nes_cut  <- cfg$gsea$nes_threshold %||% 0
 
-
+# --- 3. Generar un Excel profesional por comparación ---
+export_gsea_workbooks(
+  gsea_grid = gsea_grid,
+  out_dir = gsea_dir,
+  padj_cut = padj_cut,
+  nes_cut = nes_cut,
+  styles = excel_styles
+)
