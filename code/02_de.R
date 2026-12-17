@@ -149,11 +149,10 @@ saveRDS(de_bundle, file = rds_out)
 cli::cli_alert_success("Saved DE bundle to {.path {rds_out}}")
 
 # Export standardized table by por contrast in TSV format.
-purrr::iwalk(
-  de_res_processed,
-  \(tbl, contrast_name) {
-    out_file <- file.path(de_dir, paste0("DE_", contrast_name, ".tsv"))
-    utils::write.table(tbl, file = out_file, sep = "\t", quote = FALSE, row.names = FALSE)
-    cli::cli_alert_success("Exported {length(de_res_processed)} DE table(s) to {.path {out_file}}")
-  }
+export_de_workbooks(
+  de_res_processed = de_res_processed,
+  out_dir = de_dir,
+  padj_cut = cfg$de$alpha,
+  lfc_cut = cfg$de$lfc_threshold,
+  styles = excel_styles
 )
