@@ -49,6 +49,9 @@ pkgload::load_all(path = utils_path, quiet = FALSE)
 pkg_name <- read.dcf(file.path(utils_path, "DESCRIPTION"), fields = "Package")[1, 1]
 ls(paste0("package:", pkg_name))
 
+# 3. Import excel styles
+excel_styles <- make_excel_styles(font_family = "Calibri")
+
 # -----------------------------------------------------------------------------#
 # --------------- 1. Locate and load project YAML configuration ---------------#
 # -----------------------------------------------------------------------------
